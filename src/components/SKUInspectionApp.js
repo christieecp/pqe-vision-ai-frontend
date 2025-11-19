@@ -1,23 +1,29 @@
 import { useState, useRef, useEffect } from 'react';
-import { Camera, Upload, CheckCircle, XCircle, Scan, ChevronRight, Home } from 'lucide-react';
+import { CheckCircle, XCircle, Scan, ChevronRight, Home } from 'lucide-react';
+// Import sku_dim.json
+import skuDimData from '../sku_dim.json'; 
+
 
 export default function SKUInspectionApp() {
   const [currentStep, setCurrentStep] = useState(1);
   const [skuEntry, setSkuEntry] = useState('');
   const [scannedSku, setScannedSku] = useState(null);
   const [selectedProcess, setSelectedProcess] = useState(null);
-  const [capturedImages, setCapturedImages] = useState([]);
-  const [inspectionData, setInspectionData] = useState({});
-  const [cameraActive, setCameraActive] = useState(false);
-  const videoRef = useRef(null);
-  const canvasRef = useRef(null);
-  const fileInputRef = useRef(null);
+  const [inspectionData, setInspectionData] = useState({}); 
+  
+  // State for fetching SKU metadata
+  const [skuMetadata, setSkuMetadata] = useState(null); 
+  const [isFetchingSku, setIsFetchingSku] = useState(false);
+  const [fetchError, setFetchError] = useState(null);
+
+  // Removed: videoRef, canvasRef, fileInputRef
 
   const steps = [
     { id: 1, name: 'Scan SKU', icon: Scan },
-    { id: 2, name: 'Teardown SKU', icon: Camera },
+    // Step 2 updated from 'Teardown SKU' to 'SKU Metadata'
+    { id: 2, name: 'SKU Metadata', icon: Scan }, 
     { id: 3, name: 'Select Process', icon: CheckCircle },
-    { id: 4, name: 'Collect Data', icon: Upload },
+    { id: 4, name: 'Collect Data', icon: XCircle }, // Using XCircle for data entry visually 
     { id: 5, name: 'Approve Data', icon: CheckCircle },
     { id: 6, name: 'Submit Data', icon: CheckCircle }
   ];
@@ -39,58 +45,46 @@ export default function SKUInspectionApp() {
     'Packaging Check': ['Seal Integrity', 'Material Quality', 'Protection'],
     'Component Count': ['Part Count', 'Assembly Check', 'Missing Items']
   };
+  
+  // --- NEW FUNCTION: Uses imported JSON data directly ---
+  const fetchInspectionMetadata = async (sku) => {
+    setIsFetchingSku(true);
+    setFetchError(null);
+    setSkuMetadata(null);
+    
+    // Simulate a small network delay for UX
+    await new Promise(resolve => setTimeout(resolve, 300)); 
 
-  const startCamera = async () => {
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ 
-        video: { facingMode: 'environment' } 
-      });
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream;
-        setCameraActive(true);
-      }
-    } catch (err) {
-      console.error('Camera access error:', err);
-      alert('Unable to access camera. Please check permissions.');
+    // Find the SKU in the imported JSON data
+    const data = skuDimData.find(item => item.THD_SKU === sku);
+
+    if (data) {
+      setSkuMetadata(data);
+    } else {
+      setFetchError(`SKU ${sku} not found in database.`);
     }
+
+    setIsFetchingSku(false);
   };
 
-  const stopCamera = () => {
-    if (videoRef.current && videoRef.current.srcObject) {
-      videoRef.current.srcObject.getTracks().forEach(track => track.stop());
-      setCameraActive(false);
-    }
-  };
+  // --- UPDATED HANDLER: Calls fetch before proceeding ---
+  const handleSkuScan = async () => {
+    const trimmedSku = skuEntry.trim();
+    if (!trimmedSku) return;
 
-  const captureImage = () => {
-    if (videoRef.current && canvasRef.current) {
-      const canvas = canvasRef.current;
-      const video = videoRef.current;
-      canvas.width = video.videoWidth;
-      canvas.height = video.videoHeight;
-      canvas.getContext('2d').drawImage(video, 0, 0);
-      const imageData = canvas.toDataURL('image/jpeg');
-      setCapturedImages([...capturedImages, { id: Date.now(), data: imageData }]);
-    }
-  };
+    await fetchInspectionMetadata(trimmedSku);
 
-  const handleFileUpload = (e) => {
-    const file = e.target.files[0];
-    if (file) {
-      const reader = new FileReader();
-      reader.onload = (event) => {
-        setCapturedImages([...capturedImages, { id: Date.now(), data: event.target.result }]);
-      };
-      reader.readAsDataURL(file);
-    }
-  };
+    // Only proceed if data was successfully fetched
+    const dataFound = skuDimData.find(item => item.THD_SKU === trimmedSku);
 
-  const handleSkuScan = () => {
-    if (skuEntry.trim()) {
-      setScannedSku(skuEntry);
-      setCurrentStep(2);
+    if (dataFound) {
+        setScannedSku(trimmedSku);
+        setCurrentStep(2);
     }
   };
+  // --- END UPDATED HANDLER ---
+
+  // Removed: startCamera, stopCamera, captureImage, handleFileUpload, useEffect for camera cleanup
 
   const handleProcessSelect = (process) => {
     setSelectedProcess(process);
@@ -109,18 +103,55 @@ export default function SKUInspectionApp() {
   };
 
   const submitData = () => {
+    // --- FINAL STEP: Send collected data to backend ---
+    console.log('Final data to submit:', {
+        scannedSku,
+        selectedProcess,
+        skuMetadata,
+        inspectionData,
+        // Removed: imageCount
+    });
+
     alert('Data submitted successfully!');
     setCurrentStep(1);
     setSkuEntry('');
     setScannedSku(null);
     setSelectedProcess(null);
-    setCapturedImages([]);
+    // Removed: setCapturedImages
     setInspectionData({});
+    setSkuMetadata(null); // Reset metadata
   };
 
-  useEffect(() => {
-    return () => stopCamera();
-  }, []);
+  
+  // --- HELPER FUNCTION for the SKU Metadata step (Step 2) ---
+  const renderSkuMetadata = () => {
+    if (!skuMetadata) return <p className="text-red-500">No metadata found for this SKU.</p>;
+
+    // Filter and format the data for display
+    const keysToDisplay = [
+      { key: 'MERCHANDISED_HEIGHT', label: 'Merchandised Height' }, 
+      { key: 'MERCHANDISED_DEPTH', label: 'Merchandised Depth' }, 
+      { key: 'MERCHANDISED_WIDTH', label: 'Merchandised Width' }, 
+      { key: 'DOTCOM_SHIP_GW', label: 'Shipping Gross Weight' },
+      { key: 'DOTCOM_SHIP_HGT', label: 'Shipping Height' },
+      { key: 'DOTCOM_SHIP_WID', label: 'Shipping Width' },
+      { key: 'DOTCOM_SHIP_DEP', label: 'Shipping Depth' },
+    ];
+    
+    return (
+      <div className="mb-6 p-4 bg-blue-50 border border-blue-200 rounded-lg">
+        <h3 className="font-semibold text-xl mb-4 text-blue-800">Expected Measurements (SKU: {scannedSku})</h3>
+        <div className="grid grid-cols-2 gap-4">
+          {keysToDisplay.map(item => (
+            <div key={item.key} className="flex flex-col p-3 bg-white rounded-md shadow-sm">
+              <span className="text-xs font-medium text-gray-500">{item.label}</span>
+              <span className="text-lg font-bold text-blue-600">{skuMetadata[item.key]}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  };
 
   return (
     <div className="min-h-screen bg-gray-50">
@@ -133,7 +164,7 @@ export default function SKUInspectionApp() {
             <h1 className="text-xl font-bold">Vision AI</h1>
           </div>
           <button className="px-4 py-2 bg-orange-700 rounded hover:bg-orange-800 transition">
-            Button
+            Test
           </button>
         </div>
       </header>
@@ -183,137 +214,63 @@ export default function SKUInspectionApp() {
                 <input
                   type="text"
                   value={skuEntry}
-                  onChange={(e) => setSkuEntry(e.target.value)}
-                  placeholder="000-000-00"
+                  onChange={(e) => {
+                    setSkuEntry(e.target.value);
+                    setFetchError(null); // Clear error when typing
+                  }}
+                  placeholder="e.g., 1007991862 or 1010323295"
                   className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
                   onKeyPress={(e) => e.key === 'Enter' && handleSkuScan()}
                 />
+                {fetchError && (
+                  <p className="mt-2 text-sm text-red-600">
+                    {fetchError} Please check the SKU or try again.
+                  </p>
+                )}
               </div>
 
               <div className="flex flex-col items-center justify-center py-12">
-                <Scan className="w-24 h-24 text-gray-300 mb-4" />
-                <h3 className="text-xl font-semibold mb-2">No SKU Scanned</h3>
-                <p className="text-gray-500 text-center max-w-md">
-                  Please scan a SKU barcode or enter a SKU number above to begin the inspection process
-                </p>
-                <button
-                  onClick={handleSkuScan}
-                  disabled={!skuEntry.trim()}
-                  className="mt-6 px-6 py-3 bg-orange-600 text-white rounded-lg hover:bg-orange-700 disabled:bg-gray-300 disabled:cursor-not-allowed transition"
-                >
-                  Start Inspection
-                </button>
+                {isFetchingSku ? (
+                  <div className="text-center">
+                    <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-orange-600 mx-auto mb-4"></div>
+                    <p className="text-lg font-semibold text-orange-600">Fetching Data...</p>
+                  </div>
+                ) : (
+                  <>
+                    <Scan className="w-24 h-24 text-gray-300 mb-4" />
+                    <h3 className="text-xl font-semibold mb-2">Enter SKU to Proceed</h3>
+                    <p className="text-gray-500 text-center max-w-md">
+                      Please enter a SKU number above to fetch product metadata and begin the inspection process.
+                    </p>
+                    <button
+                      onClick={handleSkuScan}
+                      disabled={!skuEntry.trim() || isFetchingSku}
+                      className="mt-6 px-6 py-3 bg-orange-600 text-white rounded-lg hover:bg-orange-700 disabled:bg-gray-300 disabled:cursor-not-allowed transition"
+                    >
+                      Start Inspection
+                    </button>
+                  </>
+                )}
               </div>
             </div>
           </div>
         )}
 
+        {/* --- UPDATED STEP 2: SKU Metadata --- */}
         {currentStep === 2 && (
           <div className="max-w-4xl mx-auto">
             <div className="bg-white rounded-lg shadow-md p-8">
-              <h2 className="text-2xl font-bold mb-6">Teardown SKU: {scannedSku}</h2>
+              <h2 className="text-2xl font-bold mb-6">Review SKU Metadata</h2>
               
-              <div className="mb-6 p-4 bg-blue-50 border border-blue-200 rounded-lg">
-                <h3 className="font-semibold text-lg mb-3">Components to Measure</h3>
-                <ul className="space-y-2">
-                  <li className="flex items-center gap-2">
-                    <span className="w-2 h-2 bg-blue-600 rounded-full"></span>
-                    <span>Main Housing Unit</span>
-                  </li>
-                  <li className="flex items-center gap-2">
-                    <span className="w-2 h-2 bg-blue-600 rounded-full"></span>
-                    <span>Circuit Board Assembly</span>
-                  </li>
-                  <li className="flex items-center gap-2">
-                    <span className="w-2 h-2 bg-blue-600 rounded-full"></span>
-                    <span>Power Supply Module</span>
-                  </li>
-                  <li className="flex items-center gap-2">
-                    <span className="w-2 h-2 bg-blue-600 rounded-full"></span>
-                    <span>Display Screen</span>
-                  </li>
-                  <li className="flex items-center gap-2">
-                    <span className="w-2 h-2 bg-blue-600 rounded-full"></span>
-                    <span>Connector Cables</span>
-                  </li>
-                </ul>
-              </div>
+              {renderSkuMetadata()}
               
-              <div className="grid grid-cols-2 gap-4 mb-6">
-                <button
-                  onClick={startCamera}
-                  disabled={cameraActive}
-                  className="flex items-center justify-center gap-2 px-6 py-4 bg-orange-600 text-white rounded-lg hover:bg-orange-700 disabled:bg-gray-400 transition"
-                >
-                  <Camera className="w-5 h-5" />
-                  Start Camera
-                </button>
-                <button
-                  onClick={() => fileInputRef.current?.click()}
-                  className="flex items-center justify-center gap-2 px-6 py-4 bg-green-600 text-white rounded-lg hover:bg-green-700 transition"
-                >
-                  <Upload className="w-5 h-5" />
-                  Upload Image
-                </button>
-              </div>
-
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="image/*"
-                onChange={handleFileUpload}
-                className="hidden"
-              />
-
-              {cameraActive && (
-                <div className="mb-6">
-                  <video
-                    ref={videoRef}
-                    autoPlay
-                    playsInline
-                    className="w-full rounded-lg border-2 border-gray-300"
-                  />
-                  <div className="flex gap-4 mt-4">
-                    <button
-                      onClick={captureImage}
-                      className="flex-1 px-6 py-3 bg-orange-600 text-white rounded-lg hover:bg-orange-700"
-                    >
-                      Capture Photo
-                    </button>
-                    <button
-                      onClick={stopCamera}
-                      className="px-6 py-3 bg-red-600 text-white rounded-lg hover:bg-red-700"
-                    >
-                      Stop Camera
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              <canvas ref={canvasRef} className="hidden" />
-
-              {capturedImages.length > 0 && (
-                <div className="mb-6">
-                  <h3 className="font-semibold mb-3">Captured Images ({capturedImages.length})</h3>
-                  <div className="grid grid-cols-3 gap-4">
-                    {capturedImages.map((img) => (
-                      <div key={img.id} className="relative">
-                        <img src={img.data} alt="Captured" className="w-full h-32 object-cover rounded-lg border" />
-                        <button
-                          onClick={() => setCapturedImages(capturedImages.filter(i => i.id !== img.id))}
-                          className="absolute top-2 right-2 p-1 bg-red-600 text-white rounded-full hover:bg-red-700"
-                        >
-                          <XCircle className="w-4 h-4" />
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
+              <p className="text-gray-600 mb-6">
+                Please verify the expected product dimensions and shipping information before selecting an inspection process.
+              </p>
 
               <button
                 onClick={() => setCurrentStep(3)}
-                disabled={capturedImages.length === 0}
+                disabled={!skuMetadata}
                 className="w-full px-6 py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:bg-gray-300 disabled:cursor-not-allowed transition"
               >
                 Continue to Process Selection
@@ -321,6 +278,7 @@ export default function SKUInspectionApp() {
             </div>
           </div>
         )}
+        {/* --- END UPDATED STEP 2 --- */}
 
         {currentStep === 3 && (
           <div className="max-w-4xl mx-auto">
@@ -381,7 +339,8 @@ export default function SKUInspectionApp() {
               <div className="mb-6 p-4 bg-gray-50 rounded-lg">
                 <p className="font-semibold">SKU: {scannedSku}</p>
                 <p className="text-gray-600">Process: {selectedProcess}</p>
-                <p className="text-gray-600">Images: {capturedImages.length}</p>
+                {/* Removed image count */}
+                {skuMetadata && <p className="text-gray-600">Metadata Loaded: Yes</p>}
               </div>
 
               <div className="space-y-3 mb-6">
